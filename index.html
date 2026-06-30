@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Barricade — A Two-Player Wall Game</title>
+<style>
+  :root {
+    --board-wood: #b9885a;
+    --board-wood-dark: #8f6438;
+    --groove: #6e4b27;
+    --cell-light: #e9d3ab;
+    --cell-shadow: #d4b683;
+    --ink: #2c1d10;
+    --paper: #f3e7d0;
+    --p1: #2f6fb0;
+    --p1-dark: #1d4a78;
+    --p2: #b0382f;
+    --p2-dark: #7e2620;
+    --wall: #3a2616;
+    --wall-ghost: rgba(58,38,22,0.35);
+    --gold: #c79a3d;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background:
+      radial-gradient(circle at 20% 10%, #4a3522 0%, transparent 45%),
+      radial-gradient(circle at 80% 90%, #4a3522 0%, transparent 45%),
+      #2b1d11;
+    font-family: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+    color: var(--paper);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 16px 60px;
+  }
+
+  h1.title {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    font-size: clamp(22px, 4vw, 34px);
+    margin: 4px 0 2px;
+    color: var(--gold);
+    text-shadow: 0 2px 0 #00000055;
+  }
+  .subtitle {
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    color: #cdb88a;
+    margin-bottom: 18px;
+    text-transform: uppercase;
+  }
+
+  .layout {
+    display: flex;
+    gap: 28px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  /* ---------- Side panels ---------- */
+  .panel {
+    width: 200px;
+    background: linear-gradient(180deg, #3a2a18, #2c1f12);
+    border: 1px solid #5a4127;
+    border-radius: 6px;
+    padding: 14px 16px;
+    box-shadow: inset 0 0 0 1px #00000033, 0 4px 12px #00000055;
+  }
+  .panel h2 {
+    margin: 0 0 8px;
+    font-size: 14px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .swatch {
+    width: 14px; height: 14px; border-radius: 50%;
+    display: inline-block;
+    box-shadow: 0 0 0 2px #00000044 inset;
+  }
+  .panel.active {
+    box-shadow: 0 0 0 2px var(--gold), inset 0 0 0 1px #00000033, 0 4px 16px #00000066;
+  }
+  .wall-count {
+    font-size: 13px;
+    color: #d8c6a0;
+    margin: 2px 0 10px;
+  }
+  .wall-count strong { color: var(--paper); font-size: 16px; }
+  .pegs {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+    margin-bottom: 4px;
+  }
+  .peg {
+    width: 100%;
+    aspect-ratio: 1/2.4;
+    border-radius: 2px;
+  }
+  .peg.p1 { background: linear-gradient(180deg, #5b9bd9, var(--p1)); }
+  .peg.p2 { background: linear-gradient(180deg, #d97369, var(--p2)); }
+  .peg.used { background: #4a3a26; opacity: 0.4; }
+
+  .status-line {
+    margin-top: 10px;
+    font-size: 12.5px;
+    color: #cdb88a;
+    line-height: 1.5;
+  }
+
+  /* ---------- Center column ---------- */
+  .center {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .turn-banner {
+    font-size: 15px;
+    letter-spacing: 0.05em;
+    background: #1f150c;
+    border: 1px solid #5a4127;
+    border-radius: 999px;
+    padding: 7px 22px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 18px;
+  }
+  .turn-dot {
+    width: 11px; height: 11px; border-radius: 50%;
+  }
+
+  .mode-toggle {
+    display: flex;
+    gap: 0;
+    background: #1f150c;
+    border: 1px solid #5a4127;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .mode-toggle button {
+    border: none;
+    background: transparent;
+    color: #cdb88a;
+    font-family: inherit;
+    font-size: 12.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 7px 16px;
+    cursor: pointer;
+  }
+  .mode-toggle button.on {
+    background: var(--gold);
+    color: #2c1d10;
+    font-weight: 700;
+  }
+
+  /* ---------- Board ---------- */
+  .board-wrap {
+    background: linear-gradient(160deg, var(--board-wood), var(--board-wood-dark));
+    border-radius: 10px;
+    padding: 18px;
+    box-shadow:
+      0 0 0 1px #00000044,
+      0 10px 30px #00000077,
+      inset 0 0 30px #00000022;
+  }
+
+  .board {
+    position: relative;
+    display: grid;
+    /* 9 cells + 8 grooves, defined dynamically via JS sizing */
+  }
+
+  .cell {
+    background: linear-gradient(160deg, var(--cell-light), var(--cell-shadow));
+    border-radius: 3px;
+    position: relative;
+  }
+  .groove-h, .groove-v {
+    background: var(--groove);
+    border-radius: 2px;
+  }
+  .groove-h.hoverable:hover, .groove-v.hoverable:hover {
+    background: var(--wall-ghost);
+    cursor: pointer;
+  }
+  .groove-h.wall, .groove-v.wall {
+    background: linear-gradient(160deg, #5a4129, var(--wall));
+    box-shadow: 0 0 0 1px #00000055, 0 2px 4px #00000055;
+    cursor: default;
+  }
+  .joint {
+    background: var(--groove);
+    opacity: 0.5;
+    border-radius: 1px;
+  }
+
+  .cell.legal-move {
+    cursor: pointer;
+  }
+  .cell.legal-move::after {
+    content: "";
+    position: absolute;
+    inset: 30%;
+    border-radius: 50%;
+    background: var(--gold);
+    opacity: 0.55;
+  }
+  .cell.legal-move:hover::after { opacity: 0.85; }
+
+  .token {
+    position: absolute;
+    border-radius: 50%;
+    box-shadow: 0 3px 6px #00000066, inset 0 -3px 6px #00000033, inset 0 2px 3px #ffffff55;
+    transition: top 0.18s ease, left 0.18s ease;
+    z-index: 5;
+  }
+  .token.p1 { background: radial-gradient(circle at 35% 30%, #79b3e8, var(--p1) 70%, var(--p1-dark)); }
+  .token.p2 { background: radial-gradient(circle at 35% 30%, #e89b92, var(--p2) 70%, var(--p2-dark)); }
+
+  .goal-row {
+    position: absolute;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* ---------- Footer / message bar ---------- */
+  .message-bar {
+    min-height: 20px;
+    font-size: 13px;
+    color: #e6a25c;
+    text-align: center;
+    max-width: 420px;
+  }
+
+  .actions {
+    display: flex;
+    gap: 10px;
+  }
+  .btn {
+    font-family: inherit;
+    font-size: 12.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    background: #1f150c;
+    color: var(--paper);
+    border: 1px solid #5a4127;
+    border-radius: 6px;
+    padding: 8px 16px;
+    cursor: pointer;
+  }
+  .btn:hover { border-color: var(--gold); color: var(--gold); }
+
+  /* ---------- Win overlay ---------- */
+  .overlay {
+    position: fixed; inset: 0;
+    background: #000000aa;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 50;
+  }
+  .overlay.show { display: flex; }
+  .win-card {
+    background: linear-gradient(180deg, #3a2a18, #2c1f12);
+    border: 1px solid var(--gold);
+    border-radius: 10px;
+    padding: 36px 44px;
+    text-align: center;
+    box-shadow: 0 20px 50px #000000aa;
+  }
+  .win-card h2 {
+    margin: 0 0 6px;
+    color: var(--gold);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    font-size: 22px;
+  }
+  .win-card p { margin: 0 0 18px; color: #d8c6a0; font-size: 13.5px; }
+
+  @media (max-width: 720px) {
+    .layout { flex-direction: column; align-items: center; }
+    .panel { width: 280px; }
+  }
+</style>
+</head>
+<body>
+
+  <h1 class="title">Barricade</h1>
+  <div class="subtitle">a two-player wall &amp; pathway game</div>
+
+  <div class="layout">
+
+    <div class="panel" id="panelP1">
+      <h2><span class="swatch" style="background:var(--p1)"></span>Player One</h2>
+      <div class="wall-count">Walls left: <strong id="wallsP1">10</strong></div>
+      <div class="pegs" id="pegsP1"></div>
+      <div class="status-line">Starts at the north edge. Reach the south row to win.</div>
+    </div>
+
+    <div class="center">
+      <div class="turn-banner">
+        <span class="turn-dot" id="turnDot" style="background:var(--p1)"></span>
+        <span id="turnText">Player One's move</span>
+      </div>
+
+      <div class="mode-toggle">
+        <button id="moveModeBtn" class="on">Move</button>
+        <button id="wallModeBtn">Place Wall</button>
+      </div>
+
+      <div class="board-wrap">
+        <div class="board" id="board"></div>
+      </div>
+
+      <div class="message-bar" id="message">&nbsp;</div>
+
+      <div class="actions">
+        <button class="btn" id="resetBtn">New Game</button>
+        <button class="btn" id="rulesBtn">How to Play</button>
+      </div>
+    </div>
+
+    <div class="panel" id="panelP2">
+      <h2><span class="swatch" style="background:var(--p2)"></span>Player Two</h2>
+      <div class="wall-count">Walls left: <strong id="wallsP2">10</strong></div>
+      <div class="pegs" id="pegsP2"></div>
+      <div class="status-line">Starts at the south edge. Reach the north row to win.</div>
+    </div>
+
+  </div>
+
+  <div class="overlay" id="overlay">
+    <div class="win-card">
+      <h2 id="winTitle">Player One Wins</h2>
+      <p>They crossed the board before their opponent could.</p>
+      <button class="btn" id="playAgainBtn">Play Again</button>
+    </div>
+  </div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------------- Constants ----------------
+  const N = 9;                 // 9x9 grid of cells
+  const CELL = 44;             // px
+  const GROOVE = 14;           // px, the gap that can hold a wall
+  const TOTAL = N * CELL + (N - 1) * GROOVE; // overall board px size
+  const WALLS_PER_PLAYER = 10;
+
+  // ---------------- Game state ----------------
+  // positions: {row, col}, row 0 = north (Player 1 start side... actually start opposite)
+  let state = null;
+
+  function freshState() {
+    return {
+      players: [
+        { row: 0, col: 4, goalRow: N - 1, wallsLeft: WALLS_PER_PLAYER, color: "p1" }, // Player 1: north -> south
+        { row: N - 1, col: 4, goalRow: 0, wallsLeft: WALLS_PER_PLAYER, color: "p2" }  // Player 2: south -> north
+      ],
+      current: 0,
+      // hWalls[r][c] = true means a horizontal wall occupies the groove between row r/r+1 at column pair (c,c+1)
+      // we store walls as a set of "segments": each wall covers 2 adjacent groove segments
+      hWalls: new Set(), // keys "h-r-c" meaning blocks vertical movement between (r,c)-(r+1,c)
+      vWalls: new Set(), // keys "v-r-c" meaning blocks horizontal movement between (r,c)-(r,c+1)
+      mode: "move",       // "move" | "wall"
+      pendingWallOrientation: null,
+      gameOver: false,
+      winner: null
+    };
+  }
+
+  // ---------------- DOM refs ----------------
+  const boardEl = document.getElementById("board");
+  const messageEl = document.getElementById("message");
+  const turnTextEl = document.getElementById("turnText");
+  const turnDotEl = document.getElementById("turnDot");
+  const moveModeBtn = document.getElementById("moveModeBtn");
+  const wallModeBtn = document.getElementById("wallModeBtn");
+  const wallsP1El = document.getElementById("wallsP1");
+  const wallsP2El = document.getElementById("wallsP2");
+  const pegsP1El = document.getElementById("pegsP1");
+  const pegsP2El = document.getElementById("pegsP2");
+  const panelP1 = document.getElementById("panelP1");
+  const panelP2 = document.getElementById("panelP2");
+  const overlay = document.getElementById("overlay");
+  const winTitle = document.getElementById("winTitle");
+
+  // ---------------- Helpers: movement blocking ----------------
+  // Check if there's a wall blocking movement from (r,c) to (r2,c2), adjacent cells only.
+  function isBlocked(r, c, r2, c2, hWalls, vWalls) {
+    if (r2 === r + 1 && c2 === c) { // moving south (down)
+      return hWalls.has(`h-${r}-${c}`) || hWalls.has(`h-${r}-${c - 1}`);
+    }
+    if (r2 === r - 1 && c2 === c) { // moving north (up)
+      return hWalls.has(`h-${r - 1}-${c}`) || hWalls.has(`h-${r - 1}-${c - 1}`);
+    }
+    if (r2 === r && c2 === c + 1) { // moving east (right)
+      return vWalls.has(`v-${r}-${c}`) || vWalls.has(`v-${r - 1}-${c}`);
+    }
+    if (r2 === r && c2 === c - 1) { // moving west (left)
+      return vWalls.has(`v-${r}-${c - 1}`) || vWalls.has(`v-${r - 1}-${c - 1}`);
+    }
+    return true;
+  }
+
+  function inBounds(r, c) { return r >= 0 && r < N && c >= 0 && c < N; }
+
+  // Returns array of legal simple/jump moves for the player at index `pi`, given current walls.
+  function legalMoves(pi, hWalls, vWalls) {
+    const me = state.players[pi];
+    const opp = state.players[1 - pi];
+    const moves = [];
+    const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+    for (const [dr, dc] of dirs) {
+      const r2 = me.row + dr, c2 = me.col + dc;
+      if (!inBounds(r2, c2)) continue;
+      if (isBlocked(me.row, me.col, r2, c2, hWalls, vWalls)) continue;
+      if (r2 === opp.row && c2 === opp.col) {
+        // opponent occupies target -> try jump straight over
+        const r3 = r2 + dr, c3 = c2 + dc;
+        if (inBounds(r3, c3) && !isBlocked(r2, c2, r3, c3, hWalls, vWalls)) {
+          moves.push([r3, c3]);
+        } else {
+          // diagonal jumps (sidestep) when straight jump blocked or off-board
+          const sideDirs = (dr !== 0) ? [[0,1],[0,-1]] : [[1,0],[-1,0]];
+          for (const [sr, sc] of sideDirs) {
+            const r4 = r2 + sr, c4 = c2 + sc;
+            if (inBounds(r4, c4) && !isBlocked(r2, c2, r4, c4, hWalls, vWalls)) {
+              moves.push([r4, c4]);
+            }
+          }
+        }
+        continue;
+      }
+      moves.push([r2, c2]);
+    }
+    return moves;
+  }
+
+  // BFS: can player `pi` reach any cell in their goal row given current walls?
+  function hasPath(pi, hWalls, vWalls, players) {
+    const start = players[pi];
+    const goalRow = pi === 0 ? N - 1 : 0;
+    const visited = new Set();
+    const queue = [[start.row, start.col]];
+    visited.add(`${start.row}-${start.col}`);
+    while (queue.length) {
+      const [r, c] = queue.shift();
+      if (r === goalRow) return true;
+      const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+      for (const [dr, dc] of dirs) {
+        const r2 = r + dr, c2 = c + dc;
+        if (!inBounds(r2, c2)) continue;
+        if (isBlocked(r, c, r2, c2, hWalls, vWalls)) continue;
+        const key = `${r2}-${c2}`;
+        if (!visited.has(key)) {
+          visited.add(key);
+          queue.push([r2, c2]);
+        }
+      }
+    }
+    return false;
+  }
+
+  // Check whether placing a wall (orientation 'h'|'v', top-left row r, col c) is structurally legal
+  // (not overlapping/crossing an existing wall) before even testing pathfinding.
+  function wallSlotFree(orient, r, c) {
+    if (orient === "h") {
+      if (r < 0 || r >= N - 1 || c < 0 || c >= N - 1) return false;
+      if (state.hWalls.has(`h-${r}-${c}`)) return false;
+      // overlap with itself extended (already covered by two-segment check below)
+      if (state.hWalls.has(`h-${r}-${c-1}`) ) {
+        // partial overlap check is handled by segment occupancy already; but need exact duplicate prevention only.
+      }
+      // crossing vertical wall at same intersection
+      if (state.vWalls.has(`v-${r}-${c}`)) return false;
+      return true;
+    } else {
+      if (r < 0 || r >= N - 1 || c < 0 || c >= N - 1) return false;
+      if (state.vWalls.has(`v-${r}-${c}`)) return false;
+      if (state.hWalls.has(`h-${r}-${c}`)) return false;
+      return true;
+    }
+  }
+
+  // ---------------- Rendering ----------------
+  function trackPos(i) { // px position of groove-center or cell-start for index i (0..N-1)
+    return i * (CELL + GROOVE);
+  }
+
+  function buildBoard() {
+    boardEl.innerHTML = "";
+    boardEl.style.width = TOTAL + "px";
+    boardEl.style.height = TOTAL + "px";
+
+    // cells
+    for (let r = 0; r < N; r++) {
+      for (let c = 0; c < N; c++) {
+        const cell = document.createElement("div");
+        cell.className = "cell";
+        cell.dataset.row = r;
+        cell.dataset.col = c;
+        cell.style.position = "absolute";
+        cell.style.width = CELL + "px";
+        cell.style.height = CELL + "px";
+        cell.style.left = trackPos(c) + "px";
+        cell.style.top = trackPos(r) + "px";
+        cell.addEventListener("click", () => onCellClick(r, c));
+        boardEl.appendChild(cell);
+      }
+    }
+
+    // horizontal grooves (between row r/r+1), spanning column c (each groove = 1 cell-width wide, individually clickable, but a wall covers 2 adjacent)
+    for (let r = 0; r < N - 1; r++) {
+      for (let c = 0; c < N; c++) {
+        const g = document.createElement("div");
+        g.className = "groove-h";
+        g.dataset.r = r; g.dataset.c = c;
+        g.style.position = "absolute";
+        g.style.width = CELL + "px";
+        g.style.height = GROOVE + "px";
+        g.style.left = trackPos(c) + "px";
+        g.style.top = (trackPos(r) + CELL) + "px";
+        g.addEventListener("click", () => onWallSlotClick("h", r, c));
+        g.addEventListener("mouseenter", () => onWallHover("h", r, c));
+        g.addEventListener("mouseleave", clearWallHover);
+        boardEl.appendChild(g);
+      }
+    }
+
+    // vertical grooves (between col c/c+1), spanning row r
+    for (let r = 0; r < N; r++) {
+      for (let c = 0; c < N - 1; c++) {
+        const g = document.createElement("div");
+        g.className = "groove-v";
+        g.dataset.r = r; g.dataset.c = c;
+        g.style.position = "absolute";
+        g.style.width = GROOVE + "px";
+        g.style.height = CELL + "px";
+        g.style.left = (trackPos(c) + CELL) + "px";
+        g.style.top = trackPos(r) + "px";
+        g.addEventListener("click", () => onWallSlotClick("v", r, c));
+        g.addEventListener("mouseenter", () => onWallHover("v", r, c));
+        g.addEventListener("mouseleave", clearWallHover);
+        boardEl.appendChild(g);
+      }
+    }
+
+    // joint squares at every internal intersection (purely decorative)
+    for (let r = 0; r < N - 1; r++) {
+      for (let c = 0; c < N - 1; c++) {
+        const j = document.createElement("div");
+        j.className = "joint";
+        j.style.position = "absolute";
+        j.style.width = GROOVE + "px";
+        j.style.height = GROOVE + "px";
+        j.style.left = (trackPos(c) + CELL) + "px";
+        j.style.top = (trackPos(r) + CELL) + "px";
+        boardEl.appendChild(j);
+      }
+    }
+
+    // tokens
+    const t1 = document.createElement("div");
+    t1.id = "token-0";
+    t1.className = "token p1";
+    t1.style.width = (CELL - 10) + "px";
+    t1.style.height = (CELL - 10) + "px";
+    boardEl.appendChild(t1);
+
+    const t2 = document.createElement("div");
+    t2.id = "token-1";
+    t2.className = "token p2";
+    t2.style.width = (CELL - 10) + "px";
+    t2.style.height = (CELL - 10) + "px";
+    boardEl.appendChild(t2);
+  }
+
+  function placeToken(pi) {
+    const el = document.getElementById(`token-${pi}`);
+    const p = state.players[pi];
+    el.style.left = (trackPos(p.col) + 5) + "px";
+    el.style.top = (trackPos(p.row) + 5) + "px";
+  }
+
+  function renderWalls() {
+    document.querySelectorAll(".groove-h, .groove-v").forEach(el => el.classList.remove("wall", "hoverable"));
+    state.hWalls.forEach(key => {
+      const [, r, c] = key.split("-");
+      const el = boardEl.querySelector(`.groove-h[data-r="${r}"][data-c="${c}"]`);
+      if (el) el.classList.add("wall");
+    });
+    state.vWalls.forEach(key => {
+      const [, r, c] = key.split("-");
+      const el = boardEl.querySelector(`.groove-v[data-r="${r}"][data-c="${c}"]`);
+      if (el) el.classList.add("wall");
+    });
+  }
+
+  function renderLegalMoves() {
+    document.querySelectorAll(".cell").forEach(c => c.classList.remove("legal-move"));
+    if (state.mode !== "move" || state.gameOver) return;
+    const moves = legalMoves(state.current, state.hWalls, state.vWalls);
+    moves.forEach(([r, c]) => {
+      const cell = boardEl.querySelector(`.cell[data-row="${r}"][data-col="${c}"]`);
+      if (cell) cell.classList.add("legal-move");
+    });
+  }
+
+  function renderHoverable() {
+    document.querySelectorAll(".groove-h, .groove-v").forEach(el => {
+      if (!el.classList.contains("wall")) el.classList.add("hoverable");
+    });
+  }
+
+  function renderSidePanels() {
+    const p1 = state.players[0], p2 = state.players[1];
+    wallsP1El.textContent = p1.wallsLeft;
+    wallsP2El.textContent = p2.wallsLeft;
+
+    pegsP1El.innerHTML = "";
+    pegsP2El.innerHTML = "";
+    for (let i = 0; i < WALLS_PER_PLAYER; i++) {
+      const peg1 = document.createElement("div");
+      peg1.className = "peg p1" + (i < p1.wallsLeft ? "" : " used");
+      pegsP1El.appendChild(peg1);
+      const peg2 = document.createElement("div");
+      peg2.className = "peg p2" + (i < p2.wallsLeft ? "" : " used");
+      pegsP2El.appendChild(peg2);
+    }
+
+    panelP1.classList.toggle("active", state.current === 0 && !state.gameOver);
+    panelP2.classList.toggle("active", state.current === 1 && !state.gameOver);
+  }
+
+  function renderTurnBanner() {
+    const name = state.current === 0 ? "Player One" : "Player Two";
+    turnTextEl.textContent = state.gameOver ? "Game over" : `${name}'s move`;
+    turnDotEl.style.background = state.current === 0 ? "var(--p1)" : "var(--p2)";
+  }
+
+  function setMessage(text, isError) {
+    messageEl.textContent = text || "\u00A0";
+    messageEl.style.color = isError ? "#e6705c" : "#cdb88a";
+  }
+
+  function renderModeButtons() {
+    moveModeBtn.classList.toggle("on", state.mode === "move");
+    wallModeBtn.classList.toggle("on", state.mode === "wall");
+    const cur = state.players[state.current];
+    wallModeBtn.disabled = cur.wallsLeft <= 0;
+    wallModeBtn.style.opacity = cur.wallsLeft <= 0 ? 0.4 : 1;
+  }
+
+  function fullRender() {
+    renderWalls();
+    placeToken(0);
+    placeToken(1);
+    renderLegalMoves();
+    if (state.mode === "wall") renderHoverable();
+    renderSidePanels();
+    renderTurnBanner();
+    renderModeButtons();
+  }
+
+  // ---------------- Interaction handlers ----------------
+  function onCellClick(r, c) {
+    if (state.gameOver || state.mode !== "move") return;
+    const moves = legalMoves(state.current, state.hWalls, state.vWalls);
+    const match = moves.some(([mr, mc]) => mr === r && mc === c);
+    if (!match) return;
+
+    state.players[state.current].row = r;
+    state.players[state.current].col = c;
+
+    const p = state.players[state.current];
+    if (p.row === p.goalRow) {
+      state.gameOver = true;
+      state.winner = state.current;
+      fullRender();
+      showWin();
+      return;
+    }
+
+    endTurn();
+  }
+
+  let hoverGhostEls = [];
+  function clearWallHover() {
+    hoverGhostEls.forEach(el => el.classList.remove("wall"));
+    hoverGhostEls = [];
+  }
+
+  function onWallHover(orient, r, c) {
+    if (state.gameOver || state.mode !== "wall") return;
+    clearWallHover();
+    const segs = wallSegments(orient, r, c);
+    if (!segs) return;
+    segs.forEach(sel => {
+      const el = boardEl.querySelector(sel);
+      if (el) { el.classList.add("wall"); hoverGhostEls.push(el); }
+    });
+  }
+
+  // Returns the two groove selectors a wall placement would cover, anchored so the
+  // clicked groove is treated as one of the two segments (auto-extends to the more sensible neighbor,
+  // preferring the segment pair that keeps r,c as the first one when possible).
+  function wallSegments(orient, r, c) {
+    if (orient === "h") {
+      if (c <= N - 2) {
+        return [
+          `.groove-h[data-r="${r}"][data-c="${c}"]`,
+          `.groove-h[data-r="${r}"][data-c="${c + 1 <= N-1 ? c+1 : c}"]`
+        ];
+      }
+    } else {
+      if (r <= N - 2) {
+        return [
+          `.groove-v[data-r="${r}"][data-c="${c}"]`,
+          `.groove-v[data-r="${r + 1 <= N-1 ? r+1 : r}"][data-c="${c}"]`
+        ];
+      }
+    }
+    return null;
+  }
+
+  function onWallSlotClick(orient, r, c) {
+    if (state.gameOver || state.mode !== "wall") return;
+    const cur = state.players[state.current];
+    if (cur.wallsLeft <= 0) {
+      setMessage("No walls remaining \u2014 switch to Move mode.", true);
+      return;
+    }
+
+    // A wall spans 2 grid-length, defined by its top-left anchor (r,c) per orientation,
+    // where (r,c) ranges 0..N-2. We treat the clicked groove cell as anchor directly.
+    if (!wallSlotFree(orient, r, c)) {
+      setMessage("That spot is already blocked or crosses another wall.", true);
+      return;
+    }
+
+    // Tentatively place, then verify both players still have a path (BFS check).
+    const key = `${orient}-${r}-${c}`;
+    const trialH = new Set(state.hWalls);
+    const trialV = new Set(state.vWalls);
+    if (orient === "h") trialH.add(key); else trialV.add(key);
+
+    const p0ok = hasPath(0, trialH, trialV, state.players);
+    const p1ok = hasPath(1, trialH, trialV, state.players);
+
+    if (!p0ok || !p1ok) {
+      setMessage("That wall would completely trap a player \u2014 not allowed.", true);
+      return;
+    }
+
+    if (orient === "h") state.hWalls.add(key); else state.vWalls.add(key);
+    cur.wallsLeft -= 1;
+    clearWallHover();
+    setMessage("");
+    endTurn();
+  }
+
+  function endTurn() {
+    state.current = 1 - state.current;
+    state.mode = "move";
+    setMessage("");
+    fullRender();
+  }
+
+  function showWin() {
+    winTitle.textContent = (state.winner === 0 ? "Player One Wins" : "Player Two Wins");
+    overlay.classList.add("show");
+  }
+
+  // ---------------- Buttons ----------------
+  moveModeBtn.addEventListener("click", () => {
+    if (state.gameOver) return;
+    state.mode = "move";
+    clearWallHover();
+    setMessage("");
+    fullRender();
+  });
+  wallModeBtn.addEventListener("click", () => {
+    if (state.gameOver) return;
+    if (state.players[state.current].wallsLeft <= 0) return;
+    state.mode = "wall";
+    setMessage("Click a groove between squares to place a wall.");
+    fullRender();
+  });
+
+  document.getElementById("resetBtn").addEventListener("click", newGame);
+  document.getElementById("playAgainBtn").addEventListener("click", () => {
+    overlay.classList.remove("show");
+    newGame();
+  });
+  document.getElementById("rulesBtn").addEventListener("click", () => {
+    setMessage("Move one square, or place a wall to slow your opponent \u2014 but you can never fully block their path.");
+  });
+
+  function newGame() {
+    state = freshState();
+    buildBoard();
+    fullRender();
+    setMessage("");
+    overlay.classList.remove("show");
+  }
+
+  newGame();
+})();
+</script>
+</body>
+</html>
